@@ -90,8 +90,8 @@ Cloud Run workflow posts a short list of planned alert changes as a PR comment.
 Merging approves deployment; CI reruns the updater against the current config
 and applies any changes.
 
-See [Monitoring configuration and migration](docs/monitoring.md) for examples,
-commands and initial adoption. CPCB metadata warnings and portal alerts remain
+See [Managing job alerts](docs/monitoring.md) for subscriptions, profiles,
+notification destinations and deployment. CPCB metadata warnings and portal alerts remain
 unmanaged by this repo. Cloud snapshots are excluded from version control and
 are not required for deployment or tests.
 
