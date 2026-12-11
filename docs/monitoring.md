@@ -133,16 +133,19 @@ Cloud Run URL. `notify` aliases resolve to existing channel IDs through the
 `notifications` map. Cloud Monitoring delivers notifications; this repo does
 not create channels or store their credentials.
 
-Jobs with the same profile and region share a policy. Ownership labels are
-`managed_by=cron-jobs-config` and `alert_group=<profile>--<region>`. Changing
+Jobs with the same profile share one policy across regions. Queries match each
+job only in its configured region and retain job and location labels, so failures
+remain separately identifiable and notification links point to the correct
+region. Ownership labels are `managed_by=cron-jobs-config` and
+`alert_group=<profile>`. Changing
 subscribers updates the group; removing its last subscriber deletes that owned
 policy. Explicit adoption IDs allow updating the two existing policies in place.
 Condition IDs and unrelated labels are preserved. Alert-only changes do not
 cause Cloud Run or Scheduler updates.
 
-Initial subscriptions cover the existing six repo job names and produce four
-groups: failures in Europe and India, three failures in three hours, and the
-data-test absence alert. Existing thresholds and notification destinations are
+Initial subscriptions cover the existing six repo job names and produce three
+policies: execution failures across Europe and India, three failures in three
+hours, and the data-test absence alert. Existing thresholds and notification destinations are
 retained. **CPCB metadata warnings, their metric, portal policies and unrelated
 policies remain unmanaged.** Local snapshots are git-ignored and are not used
 by tests or deployment.
@@ -188,9 +191,9 @@ exercised; the generated queries were accepted by the live read-only query APIs.
 
 ### Initial migration
 
-The first PR comment lists four automatic changes:
+The first PR comment lists three automatic changes:
 
-1. Two new regional failure policies.
+1. One new execution-failure policy covering both Europe and India.
 2. Updates adopting and renaming the existing failure-count and absence policies.
 
 The existing shared failure policy (`4979212427382114607`) is left unchanged.

@@ -192,8 +192,7 @@ def validate(config, jobs):
             "Invalid adoption ID",
         )
         require(
-            key.split("--")[0] in profiles
-            and resource.rsplit("/", 1)[-1] != UNMANAGED_FAILURE_POLICY,
+            key in profiles and resource.rsplit("/", 1)[-1] != UNMANAGED_FAILURE_POLICY,
             f"Invalid adoption group: {key}",
         )
     require(
@@ -208,11 +207,13 @@ def compile_policies(config, jobs):
     for job in jobs:
         region = job.get("region") or "europe-west1"
         for profile in job.get("alerts", []):
-            groups.setdefault((profile, region), []).append(job["name"])
+            groups.setdefault(profile, {}).setdefault(region, []).append(job["name"])
     result = {}
-    for (profile, region), names in sorted(groups.items()):
-        names.sort()
-        key = f"{profile}--{region}"
+    for profile, regional_jobs in sorted(groups.items()):
+        regional_jobs = {
+            region: sorted(names) for region, names in sorted(regional_jobs.items())
+        }
+        key = profile
         require(len(key) <= 63, f"Group identity exceeds label length: {key}")
         p = config["profiles"][profile]
         kind = p["type"]
@@ -220,18 +221,22 @@ def compile_policies(config, jobs):
             "__name__": METRIC,
             "monitored_resource": "cloud_run_job",
             "project_id": config["project"],
-            "location": region,
         }
         if kind == "execution-failed":
-            # Preserve the legacy MQL aggregation, with exact job/region selectors.
+            # Keep each job tied to its configured region. Aggregating over
+            # time retains resource labels, giving each job its own incident.
+            selections = [
+                f"(resource.location == {json.dumps(region)} && resource.job_name =~ "
+                + json.dumps("^(" + "|".join(names) + ")$")
+                + ")"
+                for region, names in regional_jobs.items()
+            ]
             query = (
                 "fetch cloud_run_job\n| metric '"
                 + METRIC
                 + "'\n"
-                + "| filter(resource.location == "
-                + json.dumps(region)
-                + " && resource.job_name =~ "
-                + json.dumps("^(" + "|".join(names) + ")$")
+                + "| filter("
+                + " || ".join(selections)
                 + ")\n"
                 + "| filter(metric.result == 'failed')\n"
                 + "| group_by 1m, [failures: aggregate(value.completed_execution_count)]\n"
@@ -245,24 +250,33 @@ def compile_policies(config, jobs):
                 }
             }
             job_label = "${resource.label.job_name}"
+            region_label = "${resource.label.location}"
         else:
-            if kind == "failure-count":
-                labels = ",".join(f"{k}={json.dumps(v)}" for k, v in selector.items())
-                labels += ',result="failed",job_name=~' + json.dumps(
-                    "^(" + "|".join(names) + ")$"
-                )
-                query = f"sum by (job_name) (increase({{{labels}}}[{p['window']}])) >= {p['threshold']}"
-            else:
-                # Equality selectors cause absent_over_time to retain job_name,
-                # including when the job has never emitted a completion sample.
-                expressions = []
-                for name in names:
+            expressions = []
+            for region, names in regional_jobs.items():
+                regional_selector = {**selector, "location": region}
+                if kind == "failure-count":
                     labels = ",".join(
-                        f"{k}={json.dumps(v)}"
-                        for k, v in {**selector, "job_name": name}.items()
+                        f"{k}={json.dumps(v)}" for k, v in regional_selector.items()
                     )
-                    expressions.append(f"absent_over_time({{{labels}}}[{p['window']}])")
-                query = " or ".join(expressions)
+                    labels += ',result="failed",job_name=~' + json.dumps(
+                        "^(" + "|".join(names) + ")$"
+                    )
+                    expressions.append(
+                        f"sum by (job_name, location) (increase({{{labels}}}[{p['window']}])) >= {p['threshold']}"
+                    )
+                else:
+                    # Equality selectors preserve job_name and location even
+                    # when a job has never emitted a completion sample.
+                    for name in names:
+                        labels = ",".join(
+                            f"{k}={json.dumps(v)}"
+                            for k, v in {**regional_selector, "job_name": name}.items()
+                        )
+                        expressions.append(
+                            f"absent_over_time({{{labels}}}[{p['window']}])"
+                        )
+            query = " or ".join(expressions)
             condition = {
                 "conditionPrometheusQueryLanguage": {
                     "query": query,
@@ -271,18 +285,19 @@ def compile_policies(config, jobs):
                 }
             }
             job_label = "${metric.label.job_name}"
+            region_label = "${metric.label.location}"
         condition["displayName"] = p["title"]
         substitutions = {
             "job": job_label,
-            "region": region,
+            "region": region_label,
             "project": config["project"],
-            "job_url": f"https://console.cloud.google.com/run/jobs/details/{region}/{job_label}/executions?project={config['project']}",
+            "job_url": f"https://console.cloud.google.com/run/jobs/details/{region_label}/{job_label}/executions?project={config['project']}",
         }
         strategy = {"notificationPrompts": ["OPENED"]}
         if "auto_close" in p:
             strategy["autoClose"] = p["auto_close"]
         policy = {
-            "displayName": f"cron_jobs / {p['title']} / {region}",
+            "displayName": f"cron_jobs / {p['title']}",
             "combiner": "OR",
             "enabled": True,
             "conditions": [condition],

@@ -139,18 +139,18 @@ class FakeAPI:
 
 def test_initial_subscribers_and_determinism(config, jobs):
     desired = m.compile_policies(config, jobs)
-    assert len(desired) == 4
+    assert len(desired) == 3
     assert desired == m.compile_policies(config, list(reversed(jobs)))
-    cpcb = desired["execution-failed--asia-south1"]
+    cpcb = desired["execution-failed"]
     assert (
         "^(scrape-cpcb)$"
         in cpcb["conditions"][0]["conditionMonitoringQueryLanguage"]["query"]
     )
-    assert "/asia-south1/" in cpcb["documentation"]["content"]
+    assert "${resource.label.location}" in cpcb["documentation"]["content"]
     assert len(cpcb["notificationChannels"]) == 2
     assert "episode-warm" not in json.dumps(desired)
     assert "missing-station-metadata" not in json.dumps(desired)
-    hourly = desired["failures-3-in-3h--europe-west1"]
+    hourly = desired["failures-3-in-3h"]
     assert (
         "[3h])) >= 3"
         in hourly["conditions"][0]["conditionPrometheusQueryLanguage"]["query"]
@@ -161,7 +161,7 @@ def test_initial_subscribers_and_determinism(config, jobs):
 
 def test_missing_jobs_evaluated_independently(config, jobs):
     jobs[0]["alerts"] = ["no-completion-1h"]
-    p = m.compile_policies(config, jobs)["no-completion-1h--europe-west1"]
+    p = m.compile_policies(config, jobs)["no-completion-1h"]
     query = p["conditions"][0]["conditionPrometheusQueryLanguage"]["query"]
     assert query.count("absent_over_time") == 2
     assert " or " in query
@@ -206,8 +206,8 @@ def test_invalid_configuration_fails_offline(config, jobs, change):
 def test_plan_adopts_exact_ids_preserves_conditions_and_labels(config, jobs, remote):
     remote[0]["userLabels"] = {"team": "data"}
     result = plan(config, jobs, remote)
-    assert len(result["actions"]) == 4
-    assert [a["action"] for a in result["actions"]].count("create") == 2
+    assert len(result["actions"]) == 3
+    assert [a["action"] for a in result["actions"]].count("create") == 1
     for action in result["actions"]:
         if action["action"] == "update":
             assert (
@@ -234,7 +234,7 @@ def test_owned_deletion_and_unmanaged_exclusion(config, jobs, remote):
     for job in jobs:
         job["alerts"] = [a for a in job.get("alerts", []) if a != "execution-failed"]
     deletion = m.live_plan(api, config, jobs)
-    assert len(deletion["actions"]) == 2
+    assert len(deletion["actions"]) == 1
     assert all(a["action"] == "delete" for a in deletion["actions"])
     m.apply_plan(api, config, jobs)
     assert not m.live_plan(api, config, jobs)["actions"]
@@ -413,9 +413,62 @@ def test_apply_leaves_shared_failure_policy_and_cpcb_unchanged(config, jobs, rem
         if p["name"].endswith(("/4979212427382114607", "/18395369557331192403"))
     ]
     applied = m.apply_plan(api, config, jobs)
-    assert len(applied["actions"]) == 4
+    assert len(applied["actions"]) == 3
     assert {a["action"] for a in applied["actions"]} == {"create", "update"}
     for original in unmanaged:
         assert next(p for p in api.remote if p["name"] == original["name"]) == original
         assert not any(name == original["name"] for _, name in api.writes)
     assert m.live_plan(api, config, jobs)["actions"] == []
+
+
+def test_execution_policy_combines_regions_without_cross_matching_jobs(config, jobs):
+    policy = m.compile_policies(config, jobs)["execution-failed"]
+    query = policy["conditions"][0]["conditionMonitoringQueryLanguage"]["query"]
+    assert policy["displayName"] == "cron_jobs / execution failed"
+    assert (
+        '(resource.location == "asia-south1" && resource.job_name =~ "^(scrape-cpcb)$")'
+        in query
+    )
+    assert (
+        '(resource.location == "europe-west1" && resource.job_name =~ "^(co2-counter|data-test|india-monthly-snapshots|scrape-mee)$")'
+        in query
+    )
+    assert " || " in query
+    assert (
+        "${resource.label.location}/${resource.label.job_name}"
+        in policy["documentation"]["content"]
+    )
+
+
+def test_promql_keeps_same_named_jobs_in_different_regions_separate(config):
+    jobs = [
+        {
+            "name": "same-job",
+            "region": region,
+            "alerts": ["failures-3-in-3h", "no-completion-1h"],
+        }
+        for region in ["asia-south1", "europe-west1"]
+    ]
+    desired = m.compile_policies(config, jobs)
+    assert len(desired) == 2
+    failure = desired["failures-3-in-3h"]
+    count_query = failure["conditions"][0]["conditionPrometheusQueryLanguage"]["query"]
+    assert count_query.count("sum by (job_name, location)") == 2
+    assert (
+        'location="asia-south1"' in count_query
+        and 'location="europe-west1"' in count_query
+    )
+    assert " or " in count_query
+    assert (
+        "${metric.label.location}/${metric.label.job_name}"
+        in failure["documentation"]["content"]
+    )
+    absence = desired["no-completion-1h"]
+    absence_query = absence["conditions"][0]["conditionPrometheusQueryLanguage"][
+        "query"
+    ]
+    assert absence_query.count("absent_over_time") == 2
+    assert (
+        'location="asia-south1"' in absence_query
+        and 'location="europe-west1"' in absence_query
+    )
