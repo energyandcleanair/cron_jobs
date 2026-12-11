@@ -188,9 +188,9 @@ def test_invalid_configuration_fails_offline(config, jobs, change):
     elif change == "alias":
         config["profiles"]["execution-failed"]["notify"] = ["unknown"]
     elif change == "duration":
-        config["profiles"]["no-completion-1h"]["window"] = "never"
+        config["profiles"]["no-completion-1h"]["type_config"]["window"] = "never"
     elif change == "threshold":
-        config["profiles"]["failures-3-in-3h"]["threshold"] = True
+        config["profiles"]["failures-3-in-3h"]["type_config"]["threshold"] = True
     elif change == "duplicate":
         jobs.append(jobs[0])
     elif change == "template":

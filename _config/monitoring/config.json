@@ -7,6 +7,7 @@
   "profiles": {
     "execution-failed": {
       "type": "execution-failed",
+      "type_config": {},
       "title": "execution failed",
       "severity": "CRITICAL",
       "notify": [
@@ -21,6 +22,10 @@
     },
     "failures-3-in-3h": {
       "type": "failure-count",
+      "type_config": {
+        "window": "3h",
+        "threshold": 3
+      },
       "title": "at least 3 failures in 3h",
       "severity": "CRITICAL",
       "notify": [
@@ -28,8 +33,6 @@
         "legacy-webhook"
       ],
       "auto_close": "604800s",
-      "window": "3h",
-      "threshold": 3,
       "evaluation_interval": "60s",
       "pending": "0s",
       "subject": "Cloud Run job ${job}: at least 3 failures in 3h",
@@ -37,12 +40,14 @@
     },
     "no-completion-1h": {
       "type": "missing-completion",
+      "type_config": {
+        "window": "1h"
+      },
       "title": "no completion in 1h",
       "notify": [
         "crea-engine",
         "legacy-webhook"
       ],
-      "window": "1h",
       "pending": "300s",
       "evaluation_interval": "60s",
       "subject": "Cloud Run job ${job}: no completion in 1h",

@@ -31,6 +31,12 @@ or destinations for **every job using it**. For a different threshold on only
 some jobs, copy the profile under a new name and opt those jobs into the copy.
 Keep the profile name stable when only changing its wording or settings.
 
+`type` selects the behavior implemented in Python. `type_config` holds its
+parameters: `{}` for `execution-failed`, `window` and `threshold` for
+`failure-count`, or `window` for `missing-completion`. Shared Google Monitoring
+settings (`pending`, `evaluation_interval`, `severity`, `auto_close`) and
+notification fields stay at the profile root.
+
 For example, add this entry to `profiles`:
 
 ```json
@@ -38,8 +44,10 @@ For example, add this entry to `profiles`:
   "failures-5-in-6h": {
     "type": "failure-count",
     "title": "at least 5 failures in 6h",
-    "window": "6h",
-    "threshold": 5,
+    "type_config": {
+      "window": "6h",
+      "threshold": 5
+    },
     "pending": "0s",
     "evaluation_interval": "60s",
     "notify": ["crea-engine"],

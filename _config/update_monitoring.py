@@ -86,6 +86,7 @@ def validate(config, jobs):
     )
     common = {
         "type",
+        "type_config",
         "title",
         "notify",
         "evaluation_interval",
@@ -101,7 +102,7 @@ def validate(config, jobs):
             kind in {"execution-failed", "failure-count", "missing-completion"},
             f"Unknown alert type: {kind}",
         )
-        extra = (
+        type_fields = (
             {"window"}
             if kind == "missing-completion"
             else {"window", "threshold"}
@@ -109,9 +110,13 @@ def validate(config, jobs):
             else set()
         )
         require(
-            common | extra <= p.keys()
-            and p.keys() <= common | extra | {"severity", "auto_close"},
+            common <= p.keys() and p.keys() <= common | {"severity", "auto_close"},
             f"Missing or unknown fields in profile {name}",
+        )
+        type_config = p["type_config"]
+        require(
+            isinstance(type_config, dict) and set(type_config) == type_fields,
+            f"Missing or unknown type_config fields in profile {name}",
         )
         require(
             all(
@@ -140,11 +145,11 @@ def validate(config, jobs):
                 p["evaluation_interval"] == "60s",
                 "MQL execution failures evaluate every minute",
             )
-        if "window" in p:
-            duration(p["window"])
+        if "window" in type_config:
+            duration(type_config["window"])
         if kind == "failure-count":
             require(
-                type(p["threshold"]) is int and p["threshold"] > 0,
+                type(type_config["threshold"]) is int and type_config["threshold"] > 0,
                 "Failure threshold must be a positive integer",
             )
         if "auto_close" in p:
@@ -217,6 +222,7 @@ def compile_policies(config, jobs):
         require(len(key) <= 63, f"Group identity exceeds label length: {key}")
         p = config["profiles"][profile]
         kind = p["type"]
+        type_config = p["type_config"]
         selector = {
             "__name__": METRIC,
             "monitored_resource": "cloud_run_job",
@@ -263,7 +269,7 @@ def compile_policies(config, jobs):
                         "^(" + "|".join(names) + ")$"
                     )
                     expressions.append(
-                        f"sum by (job_name, location) (increase({{{labels}}}[{p['window']}])) >= {p['threshold']}"
+                        f"sum by (job_name, location) (increase({{{labels}}}[{type_config['window']}])) >= {type_config['threshold']}"
                     )
                 else:
                     # Equality selectors preserve job_name and location even
@@ -274,7 +280,7 @@ def compile_policies(config, jobs):
                             for k, v in {**regional_selector, "job_name": name}.items()
                         )
                         expressions.append(
-                            f"absent_over_time({{{labels}}}[{p['window']}])"
+                            f"absent_over_time({{{labels}}}[{type_config['window']}])"
                         )
             query = " or ".join(expressions)
             condition = {
