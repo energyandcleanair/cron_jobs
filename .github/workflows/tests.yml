@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "_config/*.py"
+      - "_config/cloud_run_config.json"
+      - "_config/monitoring/**"
+      - ".github/workflows/cloud-run-workflow.yml"
       - "_config/requirements.txt"
       - ".github/workflows/tests.yml"
   push:
@@ -11,6 +14,9 @@ on:
       - "main"
     paths:
       - "_config/*.py"
+      - "_config/cloud_run_config.json"
+      - "_config/monitoring/**"
+      - ".github/workflows/cloud-run-workflow.yml"
       - "_config/requirements.txt"
       - ".github/workflows/tests.yml"
   workflow_dispatch:
@@ -38,3 +44,6 @@ jobs:
         working-directory: _config
         run: |
           python -m pytest -q
+
+      - name: Validate monitoring configuration
+        run: python _config/update_monitoring.py validate

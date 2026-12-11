@@ -57,14 +57,15 @@ Changes to these pipeline configurations do not themselves trigger the deploymen
 
 Production deployment is managed by [`.github/workflows/cloud-run-workflow.yml`](https://github.com/energyandcleanair/cron_jobs/blob/main/.github/workflows/cloud-run-workflow.yml).
 
-The workflow runs on pushes to `main` that modify files in `_config/` covered by its path filters, or the deployment workflow itself. It can also be started manually using `workflow_dispatch`.
+The workflow runs on relevant pull requests and pushes to `main`, including changes to the Monitoring config. PRs plan alerts and post a comment; pushes to `main` deploy jobs and apply alerts. It can also be started manually, selecting `apply` (the default) or `plan` for alerts only.
 
-The workflow:
+The workflow has three jobs:
 
-1. Authenticates with GCP using Workload Identity Federation.
-2. Installs dependencies from `_config/requirements.txt`.
-3. Runs the Python test suite.
-4. Executes `_config/update_cloud_run.py` to reconcile deployed resources.
+- `update-jobs`: runs tests and reconciles Cloud Run jobs and schedules on `main`.
+- `update-alerts`: applies alert configuration after `update-jobs` succeeds.
+- `plan-alerts`: runs tests and plans alerts for PRs, posting the change list as a comment. Manual `plan` runs use this job too.
+
+The jobs authenticate with GCP using Workload Identity Federation. Tests install dependencies from `_config/requirements.txt`.
 
 ### Resource reconciliation
 
@@ -79,6 +80,20 @@ energyandcleanair.org/managed-by=cron-jobs-config
 Only jobs carrying this annotation are included in reconciliation. Other Cloud Run jobs remain outside the repository's management.
 
 Managed jobs should therefore be modified through the repository to keep deployed resources consistent with their definitions.
+
+## Alerting
+
+Jobs opt into reusable alert profiles through an `alerts` list in their job
+definition. Profiles and notification aliases live in
+[`_config/monitoring/config.json`](_config/monitoring/config.json). The
+Cloud Run workflow posts a short list of planned alert changes as a PR comment.
+Merging approves deployment; CI reruns the updater against the current config
+and applies any changes.
+
+See [Monitoring configuration and migration](docs/monitoring.md) for examples,
+commands and initial adoption. CPCB metadata warnings and portal alerts remain
+unmanaged by this repo. Cloud snapshots are excluded from version control and
+are not required for deployment or tests.
 
 ## Development and testing
 

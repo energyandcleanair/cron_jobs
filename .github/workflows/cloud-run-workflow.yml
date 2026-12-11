@@ -1,46 +1,130 @@
 name: Cloud Run Workflow
 
 on:
-  push:
-    branches:
-      - "main"
+  pull_request:
+    branches: [main]
     paths:
       - "_config/*.json"
       - "_config/*.py"
+      - "_config/monitoring/config.json"
+      - "_config/requirements.txt"
+      - ".github/workflows/cloud-run-workflow.yml"
+  push:
+    branches: [main]
+    paths:
+      - "_config/*.json"
+      - "_config/*.py"
+      - "_config/monitoring/config.json"
       - "_config/requirements.txt"
       - ".github/workflows/cloud-run-workflow.yml"
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Plan alerts, or deploy jobs and apply alerts
+        type: choice
+        options: [apply, plan]
+        default: apply
+
+concurrency:
+  group: cloud-run-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  update-jobs:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'apply'))
     runs-on: ubuntu-latest
     permissions:
-      contents: "read"
-      id-token: "write"
-
+      contents: read
+      id-token: write
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v3
-
-      - name: GCP Authentication
-        uses: google-github-actions/auth@v1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          workload_identity_provider: projects/829505003332/locations/global/workloadIdentityPools/github-identity-pool/providers/github-identity-provider
-          service_account: github-actions@crea-aq-data.iam.gserviceaccount.com
-          create_credentials_file: true
-
+          python-version: '3.12'
       - name: Install python packages
         working-directory: _config
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-
       - name: Run tests
         working-directory: _config
-        run: |
-          python -m pytest -q
+        run: python -m pytest -q
+      - name: GCP Authentication
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/829505003332/locations/global/workloadIdentityPools/github-identity-pool/providers/github-identity-provider
+          service_account: github-actions@crea-aq-data.iam.gserviceaccount.com
+          create_credentials_file: true
+      - name: Update Cloud Run jobs and schedules
+        working-directory: _config
+        run: python update_cloud_run.py
 
-      - name: Run update_cloud_run script
+  update-alerts:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'apply'))
+    needs: update-jobs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: GCP Authentication
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/829505003332/locations/global/workloadIdentityPools/github-identity-pool/providers/github-identity-provider
+          service_account: github-actions@crea-aq-data.iam.gserviceaccount.com
+          create_credentials_file: true
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Update alerts
+        run: python _config/update_monitoring.py apply
+
+  plan-alerts:
+    # Fork PRs run the Tests workflow without cloud credentials.
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && inputs.operation == 'plan' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install python packages
         working-directory: _config
         run: |
-          python update_cloud_run.py
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run tests
+        working-directory: _config
+        run: python -m pytest -q
+      - name: GCP Authentication
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/829505003332/locations/global/workloadIdentityPools/github-identity-pool/providers/github-identity-provider
+          service_account: github-actions@crea-aq-data.iam.gserviceaccount.com
+          create_credentials_file: true
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Plan alerts
+        run: python _config/update_monitoring.py plan --summary-file monitoring-changes.md
+      - name: Update PR comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = require('fs').readFileSync('monitoring-changes.md', 'utf8');
+            const marker = '<!-- cron-jobs-monitoring-plan -->';
+            const params = {...context.repo, issue_number: context.issue.number};
+            const comments = await github.paginate(github.rest.issues.listComments, params);
+            const existing = comments.find(c => c.user.login === 'github-actions[bot]' && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({...context.repo, comment_id: existing.id, body});
+            } else {
+              await github.rest.issues.createComment({...params, body});
+            }
