@@ -103,8 +103,8 @@ def channels(config):
     }
 
 
-def plan(config, jobs, remote, migrate=False):
-    return m.make_plan(config, jobs, remote, channels(config), migrate)
+def plan(config, jobs, remote):
+    return m.make_plan(config, jobs, remote, channels(config))
 
 
 class FakeAPI:
@@ -219,41 +219,13 @@ def test_plan_adopts_exact_ids_preserves_conditions_and_labels(config, jobs, rem
     )
     assert absence["after"]["userLabels"]["team"] == "data"
     assert not any(
-        a["name"] and a["name"].endswith("/" + m.LEGACY_ID) for a in result["actions"]
+        a["name"] and a["name"].endswith("/" + m.UNMANAGED_FAILURE_POLICY)
+        for a in result["actions"]
     )
     assert not any(
         a["name"] and a["name"].endswith("/18395369557331192403")
         for a in result["actions"]
     )
-
-
-def test_apply_migration_verifies_replacements_then_leaves_unmanaged_legacy(
-    config, jobs, remote
-):
-    api = FakeAPI(config, remote)
-    reviewed = m.live_plan(api, config, jobs, True)
-    assert len(reviewed["actions"]) == 5
-    assert api.writes == []
-    m.apply_plan(api, config, jobs, True)
-    assert api.writes[-1] == (
-        "update",
-        f"projects/crea-aq-data/alertPolicies/{m.LEGACY_ID}",
-    )
-    legacy = next(p for p in api.remote if p["name"].endswith("/" + m.LEGACY_ID))
-    assert legacy["userLabels"]["managed_by"] == "manual"
-    query = legacy["conditions"][0]["conditionMonitoringQueryLanguage"]["query"]
-    assert '"episode-warm"' in query and "co2-counter" not in query
-    assert m.live_plan(api, config, jobs, True)["actions"] == []
-    before = next(
-        p for p in remote if p["displayName"] == "CPCB scraper dropping stations"
-    )
-    assert next(p for p in api.remote if p["name"] == before["name"]) == before
-
-
-def test_migration_cannot_drop_replacement(config, jobs, remote):
-    next(j for j in jobs if j["name"] == "co2-counter")["alerts"] = []
-    with pytest.raises(ValueError, match="remove coverage"):
-        plan(config, jobs, remote, True)
 
 
 def test_owned_deletion_and_unmanaged_exclusion(config, jobs, remote):
@@ -294,7 +266,7 @@ def test_alert_only_changes_do_not_redeploy_jobs(jobs):
     }
 
 
-def test_partial_failure_never_narrows_legacy(config, jobs, remote):
+def test_apply_stops_on_first_api_error(config, jobs, remote):
     api = FakeAPI(config, remote)
 
     def failed_create(policy):
@@ -302,7 +274,7 @@ def test_partial_failure_never_narrows_legacy(config, jobs, remote):
 
     api.create = failed_create
     with pytest.raises(ValueError, match="creation failed"):
-        m.apply_plan(api, config, jobs, True)
+        m.apply_plan(api, config, jobs)
     assert api.writes == []
 
 
@@ -335,22 +307,6 @@ def test_unknown_owned_group_deleted_but_portals_ignored(config, jobs, remote):
     assert any(
         a["action"] == "delete" and a["name"] == portal["name"] for a in p["actions"]
     )
-
-
-def test_legacy_is_not_narrowed_if_replacements_read_back_differently(
-    config, jobs, remote
-):
-    api = FakeAPI(config, remote)
-    create = api.create
-
-    def broken_create(policy):
-        create(policy)
-        api.remote[-1]["enabled"] = False
-
-    api.create = broken_create
-    with pytest.raises(ValueError, match="not verified"):
-        m.apply_plan(api, config, jobs, True)
-    assert not any(name.endswith("/" + m.LEGACY_ID) for _, name in api.writes)
 
 
 def test_audit_changes_and_channel_order_do_not_invalidate_plan(config, jobs, remote):
@@ -403,15 +359,6 @@ def test_adapter_pagination_and_write_masks(config):
     assert calls[-1][0] == "DELETE"
 
 
-def test_migration_setting_does_not_prevent_later_opt_outs(config, jobs, remote):
-    api = FakeAPI(config, remote)
-    m.apply_plan(api, config, jobs, True)
-    next(j for j in jobs if j["name"] == "co2-counter")["alerts"] = []
-    update = m.live_plan(api, config, jobs, True)
-    assert len(update["actions"]) == 1 and update["actions"][0]["action"] == "update"
-    m.apply_plan(api, config, jobs, True)
-
-
 def test_apply_recomputes_config_instead_of_requiring_the_pr_plan(config, jobs, remote):
     api = FakeAPI(config, remote)
     preview = m.live_plan(api, config, jobs)
@@ -433,18 +380,12 @@ def test_summary_is_just_a_list_of_changes():
                 "after": {"displayName": "Changed alert"},
             },
             {"action": "delete", "before": {"displayName": "Old alert"}, "after": None},
-            {
-                "action": "legacy-update",
-                "before": {},
-                "after": {"displayName": "Unmanaged episode-warm"},
-            },
         ]
     }
     summary = m.summarize_plan(plan)
     assert "- Create: New alert" in summary
     assert "- Update: Changed alert" in summary
     assert "- Delete: Old alert" in summary
-    assert "- Update legacy policy: Unmanaged episode-warm" in summary
     assert "<details>" not in summary and "artifact" not in summary
     assert "No alert changes." in m.summarize_plan({"actions": []})
 
@@ -462,3 +403,19 @@ def test_summary_escapes_names():
         }
     )
     assert "<script>" not in summary and "@someone" not in summary
+
+
+def test_apply_leaves_shared_failure_policy_and_cpcb_unchanged(config, jobs, remote):
+    api = FakeAPI(config, remote)
+    unmanaged = [
+        p
+        for p in remote
+        if p["name"].endswith(("/4979212427382114607", "/18395369557331192403"))
+    ]
+    applied = m.apply_plan(api, config, jobs)
+    assert len(applied["actions"]) == 4
+    assert {a["action"] for a in applied["actions"]} == {"create", "update"}
+    for original in unmanaged:
+        assert next(p for p in api.remote if p["name"] == original["name"]) == original
+        assert not any(name == original["name"] for _, name in api.writes)
+    assert m.live_plan(api, config, jobs)["actions"] == []

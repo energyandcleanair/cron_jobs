@@ -20,10 +20,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
 OWNER = "cron-jobs-config"
-LEGACY_ID = "4979212427382114607"
-LEGACY_JOBS = (
-    "co2-counter|scrape-mee|scrape-cpcb|data-test|episode-warm|india-monthly-snapshots"
-)
+UNMANAGED_FAILURE_POLICY = "4979212427382114607"
 METRIC = "run.googleapis.com/job/completed_execution_count"
 FIELDS = (
     "displayName",
@@ -64,16 +61,10 @@ def duration(value, units="smhd", zero=False):
 def validate(config, jobs):
     require(
         isinstance(config, dict)
-        and {"project", "notifications", "profiles", "adoptions"} <= config.keys()
-        and config.keys()
-        <= {"project", "notifications", "profiles", "adoptions", "migrate_legacy"},
+        and set(config) == {"project", "notifications", "profiles", "adoptions"},
         "Monitoring config requires project, notifications, profiles and adoptions",
     )
     project = config["project"]
-    require(
-        type(config.get("migrate_legacy", False)) is bool,
-        "migrate_legacy must be boolean",
-    )
     require(project == "crea-aq-data", "This reconciler is restricted to crea-aq-data")
     aliases = config["notifications"]
     require(
@@ -201,7 +192,8 @@ def validate(config, jobs):
             "Invalid adoption ID",
         )
         require(
-            key.split("--")[0] in profiles and resource.rsplit("/", 1)[-1] != LEGACY_ID,
+            key.split("--")[0] in profiles
+            and resource.rsplit("/", 1)[-1] != UNMANAGED_FAILURE_POLICY,
             f"Invalid adoption group: {key}",
         )
     require(
@@ -322,10 +314,8 @@ def normalize(policy):
     return p
 
 
-def relevant_remote(config, remote, migrate):
+def relevant_remote(config, remote):
     ids = set(config["adoptions"].values())
-    if migrate:
-        ids.add(f"projects/{config['project']}/alertPolicies/{LEGACY_ID}")
     return {
         p["name"]: normalize(p)
         for p in remote
@@ -333,7 +323,7 @@ def relevant_remote(config, remote, migrate):
     }
 
 
-def make_plan(config, jobs, remote, channels, migrate=False):
+def make_plan(config, jobs, remote, channels):
     desired = compile_policies(config, jobs)
     used_channels = {c for p in desired.values() for c in p["notificationChannels"]}
     for channel in used_channels:
@@ -341,7 +331,7 @@ def make_plan(config, jobs, remote, channels, migrate=False):
             channel in channels and channels[channel].get("enabled") is True,
             f"Notification channel missing or disabled: {channel}",
         )
-    relevant = relevant_remote(config, remote, migrate)
+    relevant = relevant_remote(config, remote)
     for policy in remote:
         labels = policy.get("userLabels", {})
         require(
@@ -412,61 +402,8 @@ def make_plan(config, jobs, remote, channels, migrate=False):
             key in desired or name not in relevant or name in owned.values(),
             f"Unmanaged adoption has no subscribers: {key}",
         )
-    if migrate:
-        name = f"projects/{config['project']}/alertPolicies/{LEGACY_ID}"
-        require(name in relevant, "Legacy policy missing; do not run migration mode")
-        before = relevant[name]
-        require(
-            before["userLabels"].get("managed_by") in (None, "manual"),
-            "Legacy policy has conflicting ownership",
-        )
-        after = copy.deepcopy(before)
-        require(len(after.get("conditions", [])) == 1, "Unexpected legacy conditions")
-        condition = after["conditions"][0].get("conditionMonitoringQueryLanguage", {})
-        query = condition.get("query", "")
-        original = f'"{LEGACY_JOBS}"'
-        require(
-            original in query or '"episode-warm"' in query,
-            "Legacy query changed; review migration manually",
-        )
-        already_migrated = (
-            before["userLabels"].get("managed_by") == "manual"
-            and before["displayName"] == "Unmanaged / episode-warm / execution failed"
-            and original not in query
-        )
-        # Coverage must exist before the one-time transfer, but future opt-outs
-        # must remain possible after the legacy policy is unmanaged.
-        for job in jobs:
-            if not already_migrated and job["name"] in set(LEGACY_JOBS.split("|")) - {
-                "episode-warm"
-            }:
-                require(
-                    "execution-failed" in job.get("alerts", []),
-                    f"Migration would remove coverage for {job['name']}",
-                )
-        expected_jobs = set(LEGACY_JOBS.split("|")) - {"episode-warm"}
-        require(
-            already_migrated
-            or expected_jobs
-            <= {j["name"] for j in jobs if "execution-failed" in j.get("alerts", [])},
-            "Legacy replacement subscribers missing",
-        )
-        condition["query"] = query.replace(original, '"episode-warm"')
-        after["displayName"] = "Unmanaged / episode-warm / execution failed"
-        after["userLabels"]["managed_by"] = "manual"
-        if before != after:
-            actions.append(
-                {
-                    "action": "legacy-update",
-                    "group": None,
-                    "name": name,
-                    "before": before,
-                    "after": after,
-                }
-            )
     return {
         "project": config["project"],
-        "migrate_legacy": migrate,
         "actions": actions,
     }
 
@@ -544,23 +481,17 @@ class MonitoringAPI:
         return self.request("DELETE", name)
 
 
-def live_plan(api, config, jobs, migrate=False):
+def live_plan(api, config, jobs):
     desired = compile_policies(config, jobs)
     channel_ids = {c for p in desired.values() for c in p["notificationChannels"]}
-    return make_plan(config, jobs, api.policies(), api.channels(channel_ids), migrate)
+    return make_plan(config, jobs, api.policies(), api.channels(channel_ids))
 
 
-def apply_plan(api, config, jobs, migrate=False):
+def apply_plan(api, config, jobs):
     """Recompute and apply current config; the PR comment is informational."""
-    plan = live_plan(api, config, jobs, migrate)
+    plan = live_plan(api, config, jobs)
     for action in plan["actions"]:
         kind = action["action"]
-        if kind == "legacy-update":
-            check = live_plan(api, config, jobs, True)
-            require(
-                all(a["action"] == "legacy-update" for a in check["actions"]),
-                "Replacement policies are not verified; legacy policy left unchanged",
-            )
         if kind == "create":
             api.create(action["after"])
         elif kind == "delete":
@@ -568,7 +499,7 @@ def apply_plan(api, config, jobs, migrate=False):
         else:
             api.update(action["name"], action["after"])
     require(
-        not live_plan(api, config, jobs, migrate)["actions"],
+        not live_plan(api, config, jobs)["actions"],
         "Post-apply drift detected",
     )
     return plan
@@ -580,7 +511,6 @@ def summarize_plan(plan):
         "create": "Create",
         "update": "Update",
         "delete": "Delete",
-        "legacy-update": "Update legacy policy",
     }
     for action in plan["actions"]:
         policy = action["after"] or action["before"]
@@ -601,11 +531,6 @@ def main():
         type=Path,
         help="Write a short Markdown list of changes",
     )
-    parser.add_argument(
-        "--migrate-legacy",
-        action="store_true",
-        help="Include one-time episode-warm legacy narrowing",
-    )
     args = parser.parse_args()
     try:
         config, jobs = read_json(args.config), read_json(args.jobs)
@@ -616,11 +541,10 @@ def main():
             print(json.dumps(desired, indent=2))
         else:
             api = MonitoringAPI(config["project"])
-            migrate = args.migrate_legacy or config.get("migrate_legacy", False)
             if args.command == "apply":
-                plan = apply_plan(api, config, jobs, migrate)
+                plan = apply_plan(api, config, jobs)
             else:
-                plan = live_plan(api, config, jobs, migrate)
+                plan = live_plan(api, config, jobs)
             summary = summarize_plan(plan)
             if args.summary_file:
                 args.summary_file.write_text(summary)

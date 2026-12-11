@@ -52,6 +52,5 @@
   "adoptions": {
     "failures-3-in-3h--europe-west1": "projects/crea-aq-data/alertPolicies/8646926502829383821",
     "no-completion-1h--europe-west1": "projects/crea-aq-data/alertPolicies/17983602533958504063"
-  },
-  "migrate_legacy": true
+  }
 }

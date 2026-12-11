@@ -171,7 +171,7 @@ Event behavior:
 The branch and merged configuration are assumed to produce the intended result.
 There is no commit matching or stale-plan rejection. Partial failures can be
 retried: each apply reads live configuration again. Apply verifies no remaining
-drift afterward. A failed replacement prevents narrowing legacy coverage.
+drift afterward. The existing shared failure policy is outside reconciliation.
 
 Authenticated PR plans run for same-repository branches. Fork PRs still get the
 regular Tests workflow and need a maintainer branch for a cloud plan. The jobs
@@ -188,16 +188,18 @@ exercised; the generated queries were accepted by the live read-only query APIs.
 
 ### Initial migration
 
-The config currently sets `migrate_legacy=true`. The first PR comment should list:
+The first PR comment lists four automatic changes:
 
 1. Two new regional failure policies.
 2. Updates adopting and renaming the existing failure-count and absence policies.
-3. A one-time legacy update narrowing the shared failure policy to `episode-warm`,
-   naming it `Unmanaged / episode-warm / execution failed` and setting
-   `managed_by=manual`.
 
-Replacements are verified before the legacy update. After migration, set
-`migrate_legacy=false`; ordinary reconciliation leaves the legacy policy alone.
+The existing shared failure policy (`4979212427382114607`) is left unchanged.
+After verifying the generated replacements, narrow that policy to `episode-warm`
+only, rename it, and label it unmanaged **manually** as a separate action.
+There is no migration flag, CLI option or updater code for this cutover. Until
+that manual step, the shared policy continues covering the migrated jobs too.
+CPCB metadata warnings and portal policies also remain unchanged.
+
 The user has authorized merge as approval for this repo's CI deployment.
 No cloud resources have been changed during implementation.
 
