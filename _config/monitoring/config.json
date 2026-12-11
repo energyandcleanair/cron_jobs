@@ -1,0 +1,61 @@
+{
+  "project": "crea-aq-data",
+  "notifications": {
+    "crea-engine": "projects/crea-aq-data/notificationChannels/12569261794023848351",
+    "legacy-webhook": "projects/crea-aq-data/notificationChannels/2681634849152159096"
+  },
+  "profiles": {
+    "execution-failed": {
+      "type": "execution-failed",
+      "type_config": {},
+      "title": "execution failed",
+      "severity": "CRITICAL",
+      "notify": [
+        "crea-engine",
+        "legacy-webhook"
+      ],
+      "auto_close": "604800s",
+      "evaluation_interval": "60s",
+      "pending": "0s",
+      "subject": "Cloud Run job ${job} failed",
+      "message": "@here :warning:\n*Job*: ${job}\n*Job URL*: ${job_url}"
+    },
+    "failures-3-in-3h": {
+      "type": "failure-count",
+      "type_config": {
+        "window": "3h",
+        "threshold": 3
+      },
+      "title": "at least 3 failures in 3h",
+      "severity": "CRITICAL",
+      "notify": [
+        "crea-engine",
+        "legacy-webhook"
+      ],
+      "auto_close": "604800s",
+      "evaluation_interval": "60s",
+      "pending": "0s",
+      "subject": "Cloud Run job ${job}: at least 3 failures in 3h",
+      "message": "@here :warning:\n*Job*: ${job}\nAt least 3 failures within 3 hours (not necessarily consecutive).\n*Job URL*: ${job_url}"
+    },
+    "no-completion-1h": {
+      "type": "missing-completion",
+      "type_config": {
+        "window": "1h"
+      },
+      "title": "no completion in 1h",
+      "notify": [
+        "crea-engine",
+        "legacy-webhook"
+      ],
+      "pending": "300s",
+      "evaluation_interval": "60s",
+      "subject": "Cloud Run job ${job}: no completion in 1h",
+      "message": "@here :warning:\n*Job*: ${job}\nNo completed-execution samples for one hour, persisting five minutes.\n*Job URL*: ${job_url}"
+    }
+  },
+  "adoptions": {
+    "failures-3-in-3h": "projects/crea-aq-data/alertPolicies/8646926502829383821",
+    "no-completion-1h": "projects/crea-aq-data/alertPolicies/17983602533958504063"
+  }
+}
