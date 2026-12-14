@@ -11,12 +11,75 @@ import update_cloud_run as run
 
 @pytest.fixture
 def config():
-    return m.read_json(m.ROOT / "monitoring/config.json")
+    """Representative alert settings, independent of production configuration."""
+    return {
+        "project": "crea-aq-data",
+        "notifications": {
+            "crea-engine": "projects/crea-aq-data/notificationChannels/1",
+            "legacy-webhook": "projects/crea-aq-data/notificationChannels/2",
+        },
+        "profiles": {
+            "execution-failed": {
+                "type": "execution-failed",
+                "type_config": {},
+                "title": "execution failed",
+                "severity": "CRITICAL",
+                "notify": ["crea-engine", "legacy-webhook"],
+                "auto_close": "604800s",
+                "evaluation_interval": "60s",
+                "pending": "0s",
+                "subject": "Cloud Run job ${job} failed",
+                "message": "Job: ${job}\nRegion: ${region}\nExecutions: ${job_url}",
+            },
+            "failures-3-in-3h": {
+                "type": "failure-count",
+                "type_config": {"window": "3h", "threshold": 3},
+                "title": "at least 3 failures in 3h",
+                "notify": ["crea-engine", "legacy-webhook"],
+                "evaluation_interval": "60s",
+                "pending": "0s",
+                "subject": "Cloud Run job ${job}: at least 3 failures in 3h",
+                "message": "Job: ${job}\nRegion: ${region}\nExecutions: ${job_url}",
+            },
+            "no-completion-1h": {
+                "type": "missing-completion",
+                "type_config": {"window": "1h"},
+                "title": "no completion in 1h",
+                "notify": ["crea-engine"],
+                "evaluation_interval": "60s",
+                "pending": "300s",
+                "subject": "Cloud Run job ${job}: no completion in 1h",
+                "message": "Job: ${job}\nRegion: ${region}\nExecutions: ${job_url}",
+            },
+        },
+        "adoptions": {
+            "failures-3-in-3h": "projects/crea-aq-data/alertPolicies/8646926502829383821",
+            "no-completion-1h": "projects/crea-aq-data/alertPolicies/17983602533958504063",
+        },
+    }
 
 
 @pytest.fixture
 def jobs():
-    return m.read_json(m.ROOT / "cloud_run_config.json")
+    """Only the job fields and subscriptions exercised by these tests."""
+    return [
+        {"name": "cache-ncap"},
+        {"name": "co2-counter", "alerts": ["execution-failed"]},
+        {
+            "name": "scrape-cpcb",
+            "region": "asia-south1",
+            "alerts": ["execution-failed"],
+        },
+        {
+            "name": "data-test",
+            "alerts": ["execution-failed", "no-completion-1h"],
+        },
+        {"name": "india-monthly-snapshots", "alerts": ["execution-failed"]},
+        {"name": "scrape-mee", "alerts": ["execution-failed"]},
+        {"name": "scrape-mefindo", "alerts": ["failures-3-in-3h"]},
+        {"name": "episode-warm", "alerts": []},
+        {"name": "missing-station-metadata"},
+    ]
 
 
 @pytest.fixture
@@ -38,7 +101,7 @@ def remote():
                 }
             ],
             "notificationChannels": [
-                "projects/crea-aq-data/notificationChannels/12569261794023848351",
+                "projects/crea-aq-data/notificationChannels/1",
             ],
             "documentation": {
                 "mimeType": "text/markdown",
