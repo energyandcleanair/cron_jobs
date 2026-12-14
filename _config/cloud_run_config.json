@@ -1,15 +1,16 @@
 [
   {
     "name": "cache-ncap",
+    "alerts": ["execution-failed"],
     "schedule": "0 0 * * *",
     "time_zone": "Asia/Hong_Kong",
     "image": "europe-docker.pkg.dev/crea-aq-data/creaengine/engine:latest",
     "command": "python3",
-    "args": "main.py -c cache_ncap",
+    "args": "main.py -c cache_warm",
     "parallelism": 1,
     "taskCount": 1,
     "maxRetries": 0,
-    "timeoutSeconds": 86400,
+    "timeoutSeconds": 1800,
     "cpu": "1000m",
     "memory": "4Gi",
     "vpc": true
