@@ -353,6 +353,8 @@ def container_secrets(container: run_v2.Container) -> list[str]:
 
 def normalize_config_item(item: dict) -> dict:
     normalized = dict(item)
+    # Monitoring subscriptions are reconciled separately from Run/Scheduler.
+    normalized.pop("alerts", None)
     normalized.setdefault("image", default_image)
     normalized.setdefault("secrets", [])
     normalized.setdefault("nfs", False)

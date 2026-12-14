@@ -16,6 +16,7 @@
   },
   {
     "name": "co2-counter",
+    "alerts": ["execution-failed"],
     "schedule": "15 5 * * *",
     "time_zone": "Asia/Hong_Kong",
     "image": "europe-docker.pkg.dev/crea-aq-data/creaengine/creaco2tracker:latest",
@@ -165,6 +166,7 @@
   },
   {
     "name": "scrape-cpcb",
+    "alerts": ["execution-failed"],
     "schedule": "0 5,18 * * *",
     "time_zone": "Asia/Kolkata",
     "region": "asia-south1",
@@ -463,6 +465,7 @@
   },
   {
     "name": "scrape-mee",
+    "alerts": ["execution-failed"],
     "schedule": "0 0 * * *",
     "time_zone": "Asia/Hong_Kong",
     "image": "europe-docker.pkg.dev/crea-aq-data/creaengine/engine:latest",
@@ -786,6 +789,7 @@
   },
   {
     "name": "scrape-mefindo",
+    "alerts": ["failures-3-in-3h"],
     "schedule": "0 * * * *",
     "time_zone": "Asia/Hong_Kong",
     "image": "europe-docker.pkg.dev/crea-aq-data/creaengine/engine:latest",
@@ -913,6 +917,7 @@
   },
   {
     "name": "data-test",
+    "alerts": ["execution-failed", "no-completion-1h"],
     "schedule": "0 * * * *",
     "time_zone": "Etc/UTC",
     "image": "europe-docker.pkg.dev/crea-aq-data/creaengine/engine:latest",
@@ -927,6 +932,7 @@
   },
   {
     "name": "india-monthly-snapshots",
+    "alerts": ["execution-failed"],
     "schedule": "0 0 2 * *",
     "time_zone": "Etc/UTC",
     "image": "europe-docker.pkg.dev/crea-aq-data/creaengine/engine:latest",
