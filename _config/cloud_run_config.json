@@ -819,6 +819,7 @@
   },
   {
     "name": "scrape-bmkg",
+    "alerts": ["failures-3-in-3h"],
     "schedule": "0 * * * *",
     "time_zone": "Asia/Hong_Kong",
     "image": "europe-docker.pkg.dev/crea-aq-data/creaengine/engine:latest",
