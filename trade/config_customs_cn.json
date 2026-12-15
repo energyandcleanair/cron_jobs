@@ -1,0 +1,11 @@
+{
+  "command": "refresh",
+  "scraper": "customs_cn",
+  "start_month": "2017-01",
+  "refresh_months": 3,
+  "max_months": 12,
+  "attempts": 3,
+  "pause_seconds": 30,
+  "bucket": "crea-data",
+  "prefix": "customs/china"
+}
