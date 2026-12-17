@@ -201,7 +201,7 @@
     "alerts": ["execution-failed"],
     "schedule": "0 6 * * 1",
     "time_zone": "Etc/UTC",
-    "image": "europe-docker.pkg.dev/crea-aq-data/creaengine/engine-browser@sha256:9ddcc6a810d7169f5c956393d10a27bd9f5045b0e0d935a8bdeb51b8ab1fb10f",
+    "image": "europe-docker.pkg.dev/crea-aq-data/creaengine/engine-browser@sha256:11267b21c1656d52673df4426eaba20fe53ae67984ba2db660b5ee709ffbe42b",
     "command": "python3",
     "args": "main.py -u https://raw.githubusercontent.com/energyandcleanair/cron_jobs/main/trade/config_customs_cn.json",
     "parallelism": 1,

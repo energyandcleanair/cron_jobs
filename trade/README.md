@@ -1,8 +1,11 @@
 # China Customs vehicle exports
 
-`config_customs_cn.json` runs the existing `customs_cn` feed twice: the original
-10-code scope, then 71 additional exact HS8 codes. Both retain the same 242
-Customs partners, exports in RMB, native quantity units and annual tariff keys.
+`config_customs_cn.json` runs the existing `customs_cn` feed for four scopes:
+the original 10-code and additional 71-code scopes with the original 242 numeric
+partner codes, then the same two HS groups for partner codes `150` (GEO), `151`
+(ARM) and `152` (AZE), starting in January 2023. These replaced `337`, `338` and
+`339`; retaining both sets preserves native historical identifiers.
+All scopes use exports in RMB, native quantity units and annual tariff keys.
 The scopes do not overlap, so publication adds the missing observations without
 replacing or duplicating the original series. The API combines both by default;
 `scope_id` can select either scope.
@@ -22,13 +25,13 @@ The complete lists are explicit in the configuration. An exact code is queried
 only when present in that year's official codebook; other code/year cells are
 `not_applicable`. Older codes are retained alongside their tariff year, without
 rewriting them as newer codes. When a new tariff year is published, review the
-family's codebook against the configured list; newly introduced codes require an
-explicit scope update.
+family's codebook and the current partner-code table against the configured
+lists; new or replacement identifiers require explicit supplementary scopes.
 
 The weekly job refreshes the latest three months and uses spare slots for gaps,
-up to 12 months per scope. Both steps set `continue_on_error`: a failed scope
-cannot prevent the other being attempted, and the overall job still exits
-nonzero if either failed. National-control reconciliation, source row counts,
+up to 12 months per scope. All steps set `continue_on_error`: a failed scope
+cannot prevent the others being attempted, and the overall job still exits
+nonzero if any failed. National-control reconciliation, source row counts,
 atomic monthly publication and raw-file retention use the existing feed.
 
 Historical backfill runs separately with a higher `max_months` and a 24-hour
