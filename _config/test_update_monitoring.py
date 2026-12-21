@@ -219,7 +219,22 @@ def test_initial_subscribers_and_determinism(config, jobs):
         in hourly["conditions"][0]["conditionPrometheusQueryLanguage"]["query"]
     )
     assert "consecutively" not in hourly["documentation"]["subject"]
-    assert "${metric.label.job_name}" in hourly["documentation"]["subject"]
+    assert "${metric_or_resource.label.job_name}" in hourly["documentation"]["subject"]
+
+
+@pytest.mark.parametrize("profile", ["failures-3-in-3h", "no-completion-1h"])
+def test_promql_documentation_resolves_job_and_region_labels(config, jobs, profile):
+    documentation = m.compile_policies(config, jobs)[profile]["documentation"]
+    job = "${metric_or_resource.label.job_name}"
+    region = "${metric_or_resource.label.location}"
+    assert documentation["subject"] == (
+        f"Cloud Run job {job}: {config['profiles'][profile]['title']}"
+    )
+    assert documentation["content"] == (
+        f"Job: {job}\nRegion: {region}\nExecutions: "
+        f"https://console.cloud.google.com/run/jobs/details/{region}/{job}"
+        "/executions?project=crea-aq-data"
+    )
 
 
 def test_missing_jobs_evaluated_independently(config, jobs):
@@ -523,7 +538,7 @@ def test_promql_keeps_same_named_jobs_in_different_regions_separate(config):
     )
     assert " or " in count_query
     assert (
-        "${metric.label.location}/${metric.label.job_name}"
+        "${metric_or_resource.label.location}/${metric_or_resource.label.job_name}"
         in failure["documentation"]["content"]
     )
     absence = desired["no-completion-1h"]
