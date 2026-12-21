@@ -290,8 +290,10 @@ def compile_policies(config, jobs):
                     "evaluationInterval": p["evaluation_interval"],
                 }
             }
-            job_label = "${metric.label.job_name}"
-            region_label = "${metric.label.location}"
+            # PromQL exposes both metric and resource labels in its results;
+            # notification variables must resolve either label namespace.
+            job_label = "${metric_or_resource.label.job_name}"
+            region_label = "${metric_or_resource.label.location}"
         condition["displayName"] = p["title"]
         substitutions = {
             "job": job_label,
